@@ -1,0 +1,265 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+[data-theme="clouds"] {
+  --air-bg-from: #b9e4fe;
+  --air-bg-via: #e0f2fe;
+  --air-bg-to: #9dd4fb;
+  --air-glass: rgba(255, 255, 255, 0.56);
+  --air-glass-strong: rgba(255, 255, 255, 0.72);
+  --air-glass-subtle: rgba(255, 255, 255, 0.42);
+  --air-border: rgba(148, 197, 233, 0.52);
+  --air-text: #0f172a;
+  --air-text-muted: #334155;
+  --air-accent: #0284c7;
+  --air-accent-hover: #0369a1;
+  --air-accent-soft: rgba(2, 132, 199, 0.14);
+}
+
+.dark[data-theme="clouds"],
+.dark [data-theme="clouds"] {
+  --air-bg-from: #050f1e;
+  --air-bg-via: #0c1f3d;
+  --air-bg-to: #16325c;
+  --air-glass: rgba(12, 24, 46, 0.58);
+  --air-glass-strong: rgba(15, 29, 54, 0.74);
+  --air-glass-subtle: rgba(12, 24, 46, 0.42);
+  --air-border: rgba(125, 179, 235, 0.28);
+  --air-text: #f1f5f9;
+  --air-text-muted: #cbd5e1;
+  --air-accent: #38bdf8;
+  --air-accent-hover: #7dd3fc;
+  --air-accent-soft: rgba(56, 189, 248, 0.18);
+}
+
+[data-theme="skyline"] {
+  --air-bg-from: #fdba8c;
+  --air-bg-via: #f5b7c6;
+  --air-bg-to: #a5b4fc;
+  --air-glass: rgba(255, 250, 247, 0.58);
+  --air-glass-strong: rgba(255, 252, 250, 0.74);
+  --air-glass-subtle: rgba(255, 246, 242, 0.44);
+  --air-border: rgba(217, 152, 140, 0.48);
+  --air-text: #1c1917;
+  --air-text-muted: #44403c;
+  --air-accent: #c2410c;
+  --air-accent-hover: #9a3412;
+  --air-accent-soft: rgba(194, 65, 12, 0.14);
+}
+
+.dark[data-theme="skyline"],
+.dark [data-theme="skyline"] {
+  --air-bg-from: #140b24;
+  --air-bg-via: #2d1444;
+  --air-bg-to: #572540;
+  --air-glass: rgba(24, 14, 40, 0.6);
+  --air-glass-strong: rgba(30, 18, 50, 0.76);
+  --air-glass-subtle: rgba(24, 14, 40, 0.44);
+  --air-border: rgba(245, 158, 108, 0.28);
+  --air-text: #fafaf9;
+  --air-text-muted: #e2e8f0;
+  --air-accent: #fb923c;
+  --air-accent-hover: #fdba74;
+  --air-accent-soft: rgba(251, 146, 60, 0.18);
+}
+
+[data-theme="mountain"] {
+  --air-bg-from: #bfdbfe;
+  --air-bg-via: #dbeafe;
+  --air-bg-to: #94a3b8;
+  --air-glass: rgba(248, 250, 252, 0.58);
+  --air-glass-strong: rgba(255, 255, 255, 0.75);
+  --air-glass-subtle: rgba(241, 245, 249, 0.44);
+  --air-border: rgba(148, 163, 184, 0.52);
+  --air-text: #0f172a;
+  --air-text-muted: #334155;
+  --air-accent: #2563eb;
+  --air-accent-hover: #1d4ed8;
+  --air-accent-soft: rgba(37, 99, 235, 0.14);
+}
+
+.dark[data-theme="mountain"],
+.dark [data-theme="mountain"] {
+  --air-bg-from: #070d18;
+  --air-bg-via: #111e33;
+  --air-bg-to: #1e304d;
+  --air-glass: rgba(14, 22, 38, 0.6);
+  --air-glass-strong: rgba(18, 28, 48, 0.76);
+  --air-glass-subtle: rgba(14, 22, 38, 0.44);
+  --air-border: rgba(148, 163, 184, 0.28);
+  --air-text: #f8fafc;
+  --air-text-muted: #cbd5e1;
+  --air-accent: #60a5fa;
+  --air-accent-hover: #93c5fd;
+  --air-accent-soft: rgba(96, 165, 250, 0.18);
+}
+
+[data-theme="lake"] {
+  --air-bg-from: #a7f3d0;
+  --air-bg-via: #ccfbf1;
+  --air-bg-to: #5eead4;
+  --air-glass: rgba(246, 254, 252, 0.56);
+  --air-glass-strong: rgba(255, 255, 255, 0.74);
+  --air-glass-subtle: rgba(236, 253, 249, 0.44);
+  --air-border: rgba(20, 184, 166, 0.42);
+  --air-text: #042f2e;
+  --air-text-muted: #115e59;
+  --air-accent: #0d9488;
+  --air-accent-hover: #0f766e;
+  --air-accent-soft: rgba(13, 148, 136, 0.14);
+}
+
+.dark[data-theme="lake"],
+.dark [data-theme="lake"] {
+  --air-bg-from: #031717;
+  --air-bg-via: #082d2e;
+  --air-bg-to: #0d4542;
+  --air-glass: rgba(6, 28, 30, 0.6);
+  --air-glass-strong: rgba(9, 38, 40, 0.76);
+  --air-glass-subtle: rgba(6, 28, 30, 0.44);
+  --air-border: rgba(94, 234, 212, 0.26);
+  --air-text: #f0fdfa;
+  --air-text-muted: #99f6e4;
+  --air-accent: #2dd4bf;
+  --air-accent-hover: #5eead4;
+  --air-accent-soft: rgba(45, 212, 191, 0.18);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+    color: var(--air-text);
+    background-color: transparent;
+    transition: color 250ms ease;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.air-glass {
+  background: var(--air-glass);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--air-border);
+  transition: background-color 280ms ease, border-color 280ms ease;
+}
+
+.air-glass-strong {
+  background: var(--air-glass-strong);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  border: 1px solid var(--air-border);
+  transition: background-color 280ms ease, border-color 280ms ease;
+}
+
+.air-glass-subtle {
+  background: var(--air-glass-subtle);
+  backdrop-filter: blur(12px) saturate(125%);
+  -webkit-backdrop-filter: blur(12px) saturate(125%);
+  border: 1px solid var(--air-border);
+  transition: background-color 280ms ease, border-color 280ms ease;
+}
+
+@keyframes airCloudDriftSlow {
+  0% {
+    transform: translate3d(-6%, 0, 0);
+  }
+  50% {
+    transform: translate3d(6%, -10px, 0);
+  }
+  100% {
+    transform: translate3d(-6%, 0, 0);
+  }
+}
+
+@keyframes airCloudDriftReverse {
+  0% {
+    transform: translate3d(5%, 0, 0);
+  }
+  50% {
+    transform: translate3d(-5%, 12px, 0);
+  }
+  100% {
+    transform: translate3d(5%, 0, 0);
+  }
+}
+
+@keyframes airRippleFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(18px, -4px, 0) scaleX(1.04);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+    opacity: 0.45;
+  }
+}
+
+@keyframes airWindowGlow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.animate-cloud-slow {
+  animation: airCloudDriftSlow 28s ease-in-out infinite;
+}
+
+.animate-cloud-reverse {
+  animation: airCloudDriftReverse 34s ease-in-out infinite;
+}
+
+.animate-ripple-float {
+  animation: airRippleFloat 16s ease-in-out infinite;
+}
+
+.animate-window-glow {
+  animation: airWindowGlow 5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cloud-slow,
+  .animate-cloud-reverse,
+  .animate-ripple-float,
+  .animate-window-glow {
+    animation: none !important;
+  }
+}
+
+/* Custom thin scrollbars inside glass panels */
+.air-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.air-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.air-scroll::-webkit-scrollbar-thumb {
+  background: var(--air-border);
+  border-radius: 9999px;
+}

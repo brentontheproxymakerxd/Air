@@ -1,0 +1,6 @@
+{
+  "name": "Air",
+  "description": "Air — Translucent glassmorphic web proxy, games hub, community chat, Gemini AI assistant, and YouTube music player.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
