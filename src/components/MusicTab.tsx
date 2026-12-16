@@ -37,11 +37,11 @@ export const DEMO_TRACKS: MusicTrack[] = [
   },
   {
     id: 'demo-3',
-    videoId: '5qap5aO4i9A',
-    title: 'Midnight Study Session — Ambient Chillhop',
-    artist: 'Air Demo Mix',
-    durationLabel: '45:12',
-    thumbnailUrl: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg',
+    videoId: 'lTRiuFIWV54',
+    title: '1 A.M Study Session — Chill Lofi Hip Hop',
+    artist: 'Lofi Girl',
+    durationLabel: '1:00:54',
+    thumbnailUrl: 'https://i.ytimg.com/vi/lTRiuFIWV54/hqdefault.jpg',
     accentFrom: '#0d9488',
     accentTo: '#2dd4bf',
     isDemo: true,
@@ -130,49 +130,46 @@ export const MusicTab: React.FC<MusicTabProps> = ({
     setSearchMessage('');
     try {
       if (hasLiveYoutubeKey) {
-        const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10&maxResults=12&q=${encodeURIComponent(
-          q
-        )}&key=${encodeURIComponent(youtubeApiKey.trim())}`;
+        try {
+          const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=12&q=${encodeURIComponent(
+            q
+          )}&key=${encodeURIComponent(youtubeApiKey.trim())}`;
 
-        const res = await fetch(url);
-        const data = (await res.json()) as {
-          items?: Array<{
-            id?: { videoId?: string };
-            snippet?: {
-              title?: string;
-              channelTitle?: string;
-              thumbnails?: { high?: { url?: string }; medium?: { url?: string } };
-            };
-          }>;
-          error?: { message?: string };
-        };
+          const res = await fetch(url);
+          const data = (await res.json()) as {
+            items?: Array<{
+              id?: { videoId?: string };
+              snippet?: {
+                title?: string;
+                channelTitle?: string;
+                thumbnails?: { high?: { url?: string }; medium?: { url?: string } };
+              };
+            }>;
+          };
 
-        if (!res.ok) {
-          throw new Error(data.error?.message || `YouTube API error (${res.status})`);
+          if (res.ok && Array.isArray(data.items) && data.items.length > 0) {
+            const mapped: MusicTrack[] = data.items
+              .filter((item) => item.id?.videoId)
+              .map((item, idx) => ({
+                id: `yt-${item.id?.videoId}-${idx}`,
+                videoId: item.id?.videoId ?? '',
+                title: item.snippet?.title || 'Untitled Track',
+                artist: item.snippet?.channelTitle || 'YouTube',
+                durationLabel: 'YouTube',
+                thumbnailUrl:
+                  item.snippet?.thumbnails?.high?.url || item.snippet?.thumbnails?.medium?.url,
+                accentFrom: '#0284c7',
+                accentTo: '#38bdf8',
+                isDemo: false,
+              }));
+
+            onUpdateTracks(mapped);
+            setSearchMessage(`Showing ${mapped.length} YouTube results for "${q}".`);
+            return;
+          }
+        } catch {
+          // Fall through cleanly to built-in /api/music/search
         }
-
-        const mapped: MusicTrack[] = (data.items ?? [])
-          .filter((item) => item.id?.videoId)
-          .map((item, idx) => ({
-            id: `yt-${item.id?.videoId}-${idx}`,
-            videoId: item.id?.videoId ?? '',
-            title: item.snippet?.title || 'Untitled Track',
-            artist: item.snippet?.channelTitle || 'YouTube',
-            durationLabel: 'YouTube',
-            thumbnailUrl:
-              item.snippet?.thumbnails?.high?.url || item.snippet?.thumbnails?.medium?.url,
-            accentFrom: '#0284c7',
-            accentTo: '#38bdf8',
-            isDemo: false,
-          }));
-
-        if (mapped.length === 0) {
-          setSearchMessage(`No YouTube results found for "${q}".`);
-        } else {
-          onUpdateTracks(mapped);
-          setSearchMessage(`Showing ${mapped.length} YouTube results for "${q}".`);
-        }
-        return;
       }
 
       // Live built-in YouTube search via /api/music/search

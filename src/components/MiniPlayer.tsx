@@ -1,5 +1,16 @@
-import React, { useEffect, useRef } from 'react';
-import { Disc3, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import type { MusicTrack } from '../types/air';
 
 interface YTPlayer {
@@ -25,6 +36,7 @@ declare global {
           events?: {
             onReady?: () => void;
             onStateChange?: (event: { data: number }) => void;
+            onError?: (event: { data: number }) => void;
           };
         }
       ) => YTPlayer;
@@ -71,43 +83,94 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   const ytPlayerRef = useRef<YTPlayer | null>(null);
   const playerReadyRef = useRef<boolean>(false);
   const pendingVideoRef = useRef<string | null>(null);
+  const [expandedVideo, setExpandedVideo] = useState<boolean>(false);
+  const [playerError, setPlayerError] = useState<string>('');
 
-  // Load YouTube IFrame Player API once and keep it mounted across tab changes
+  const latestRef = useRef({
+    isPlaying,
+    volume,
+    isMuted,
+    onPlayStateSync,
+    onNext,
+  });
+  latestRef.current = {
+    isPlaying,
+    volume,
+    isMuted,
+    onPlayStateSync,
+    onNext,
+  };
+
+  // Load YouTube IFrame Player API once while currentTrack is active
   useEffect(() => {
-    if (!currentTrack) return;
+    if (!currentTrack) {
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {
+          // Ignore destroy errors
+        }
+        ytPlayerRef.current = null;
+        playerReadyRef.current = false;
+      }
+      return;
+    }
 
     const initPlayer = () => {
       if (!playerContainerRef.current || ytPlayerRef.current || !window.YT?.Player) {
         return;
       }
       ytPlayerRef.current = new window.YT.Player(playerContainerRef.current, {
-        height: '120',
-        width: '200',
+        width: '100%',
+        height: '100%',
         videoId: currentTrack.videoId,
         playerVars: {
           autoplay: 1,
-          controls: 0,
+          controls: 1,
+          playsinline: 1,
+          enablejsapi: 1,
           modestbranding: 1,
           rel: 0,
+          origin: window.location.origin,
         },
         events: {
           onReady: () => {
             playerReadyRef.current = true;
-            ytPlayerRef.current?.setVolume(volume);
-            if (isMuted) {
+            setPlayerError('');
+            ytPlayerRef.current?.setVolume(latestRef.current.volume);
+            if (latestRef.current.isMuted) {
               ytPlayerRef.current?.mute();
+            } else {
+              ytPlayerRef.current?.unMute();
             }
             if (pendingVideoRef.current) {
               ytPlayerRef.current?.loadVideoById(pendingVideoRef.current);
               pendingVideoRef.current = null;
-            } else if (isPlaying) {
+            } else if (latestRef.current.isPlaying) {
               ytPlayerRef.current?.playVideo();
             }
           },
           onStateChange: (event) => {
-            if (event.data === 1) onPlayStateSync(true);
-            else if (event.data === 2) onPlayStateSync(false);
-            else if (event.data === 0) onNext();
+            if (event.data === 1) {
+              setPlayerError('');
+              latestRef.current.onPlayStateSync(true);
+            } else if (event.data === 2) {
+              latestRef.current.onPlayStateSync(false);
+            } else if (event.data === 0) {
+              latestRef.current.onNext();
+            }
+          },
+          onError: (event) => {
+            const code = event.data;
+            if (code === 101 || code === 150 || code === 100) {
+              setPlayerError('Video cannot be embedded; skipping...');
+              window.setTimeout(() => {
+                latestRef.current.onNext();
+              }, 1200);
+            } else {
+              setPlayerError('Playback error — click play on video or open on YouTube.');
+              latestRef.current.onPlayStateSync(false);
+            }
           },
         },
       });
@@ -133,11 +196,12 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
       tag.async = true;
       document.body.appendChild(tag);
     }
-  }, [currentTrack?.videoId]);
+  }, [Boolean(currentTrack)]);
 
   // Switch track video ID without unmounting the player
   useEffect(() => {
     if (!currentTrack) return;
+    setPlayerError('');
     if (ytPlayerRef.current && playerReadyRef.current) {
       ytPlayerRef.current.loadVideoById(currentTrack.videoId);
     } else {
@@ -166,97 +230,121 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   if (!currentTrack) return null;
 
   return (
-    <div className="air-glass-strong rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-lg">
-      {/* Offscreen hidden YouTube IFrame container kept active across all tabs */}
-      <div className="sr-only" aria-hidden="true">
-        <div ref={playerContainerRef} />
-      </div>
+    <div className="air-glass-strong rounded-2xl px-3.5 py-2.5 flex flex-col gap-2.5 shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          {/* Visible compact YouTube video frame ensures browsers allow unmuted autoplay */}
+          <div
+            className={`rounded-xl overflow-hidden bg-black shrink-0 border border-[var(--air-border)] transition-all ${
+              expandedVideo ? 'w-64 sm:w-80 aspect-video' : 'w-24 sm:w-28 aspect-video'
+            }`}
+          >
+            <div ref={playerContainerRef} className="w-full h-full" />
+          </div>
 
-      <button
-        type="button"
-        onClick={onOpenMusicTab}
-        className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
-      >
-        <div
-          className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0"
-          style={{
-            background: `linear-gradient(135deg, ${currentTrack.accentFrom}, ${currentTrack.accentTo})`,
-          }}
-        >
-          <Disc3 className={`w-5 h-5 ${isPlaying ? 'animate-spin' : ''}`} />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-[var(--air-text)] truncate max-w-[180px] sm:max-w-[260px]">
-            {currentTrack.title}
-          </p>
-          <p className="text-[11px] text-[var(--air-text-muted)] truncate">
-            {currentTrack.artist}
-          </p>
-        </div>
-      </button>
-
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onPrev}
-          aria-label="Previous track"
-          className="p-2 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)] cursor-pointer"
-        >
-          <SkipBack className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? 'Pause' : 'Play'}
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-white cursor-pointer"
-          style={{ backgroundColor: 'var(--air-accent)' }}
-        >
-          {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-        </button>
-        <button
-          type="button"
-          onClick={onNext}
-          aria-label="Next track"
-          className="p-2 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)] cursor-pointer"
-        >
-          <SkipForward className="w-4 h-4" />
-        </button>
-
-        <div className="hidden sm:flex items-center gap-1.5 ml-2 air-glass-subtle rounded-xl px-2.5 h-8">
           <button
             type="button"
-            onClick={onToggleMute}
-            aria-label={isMuted ? 'Unmute' : 'Mute'}
-            className="text-[var(--air-text-muted)] hover:text-[var(--air-text)] cursor-pointer"
+            onClick={onOpenMusicTab}
+            className="min-w-0 text-left cursor-pointer flex-1"
           >
-            {isMuted || volume === 0 ? (
-              <VolumeX className="w-3.5 h-3.5" />
-            ) : (
-              <Volume2 className="w-3.5 h-3.5" />
+            <p className="text-xs font-semibold text-[var(--air-text)] truncate">
+              {currentTrack.title}
+            </p>
+            <p className="text-[11px] text-[var(--air-text-muted)] truncate">
+              {currentTrack.artist}
+            </p>
+            {playerError && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 truncate mt-0.5">
+                {playerError}
+              </p>
             )}
           </button>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={isMuted ? 0 : volume}
-            onChange={(e) => onVolumeChange(Number(e.target.value))}
-            aria-label="Mini player volume"
-            className="w-16 accent-[var(--air-accent)] cursor-pointer"
-          />
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            ytPlayerRef.current?.pauseVideo();
-            onClose();
-          }}
-          aria-label="Close mini player"
-          className="p-1.5 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)] cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onPrev}
+            aria-label="Previous track"
+            className="p-2 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)] cursor-pointer"
+          >
+            <SkipBack className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-white cursor-pointer"
+            style={{ backgroundColor: 'var(--air-accent)' }}
+          >
+            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={onNext}
+            aria-label="Next track"
+            className="p-2 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)] cursor-pointer"
+          >
+            <SkipForward className="w-4 h-4" />
+          </button>
+
+          <div className="hidden sm:flex items-center gap-1.5 ml-1 air-glass-subtle rounded-xl px-2.5 h-8">
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={isMuted ? 'Unmute' : 'Mute'}
+              className="text-[var(--air-text-muted)] hover:text-[var(--air-text)] cursor-pointer"
+            >
+              {isMuted || volume === 0 ? (
+                <VolumeX className="w-3.5 h-3.5" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={isMuted ? 0 : volume}
+              onChange={(e) => onVolumeChange(Number(e.target.value))}
+              aria-label="Mini player volume"
+              className="w-16 accent-[var(--air-accent)] cursor-pointer"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setExpandedVideo((v) => !v)}
+            aria-label={expandedVideo ? 'Shrink video preview' : 'Expand video preview'}
+            title={expandedVideo ? 'Shrink video' : 'Expand video'}
+            className="p-1.5 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)] cursor-pointer"
+          >
+            {expandedVideo ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+
+          <a
+            href={`https://www.youtube.com/watch?v=${currentTrack.videoId}`}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Watch on YouTube"
+            title="Watch on YouTube"
+            className="p-1.5 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)]"
+          >
+            <ExternalLink className="w-4 h-4" />
+          </a>
+
+          <button
+            type="button"
+            onClick={() => {
+              ytPlayerRef.current?.pauseVideo();
+              onClose();
+            }}
+            aria-label="Close mini player"
+            className="p-1.5 rounded-xl text-[var(--air-text-muted)] hover:text-[var(--air-text)] hover:bg-[var(--air-accent-soft)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );

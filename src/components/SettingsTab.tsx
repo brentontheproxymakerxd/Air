@@ -413,6 +413,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
 
           <div>
+            <label htmlFor="wisp-url" className="block text-xs font-semibold text-[var(--air-text)] mb-1">
+              Wisp Server URL (blank = built-in /wisp/)
+            </label>
+            <input
+              id="wisp-url"
+              type="text"
+              value={settings.wispUrl}
+              onChange={(e) => {
+                onUpdateSettings({ wispUrl: e.target.value });
+                triggerSavedPulse();
+              }}
+              placeholder="Auto (ws/wss://current-host/wisp/)"
+              className="w-full h-10 px-3.5 rounded-xl text-xs font-mono air-glass-subtle text-[var(--air-text)] placeholder:text-[var(--air-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--air-accent)]"
+            />
+          </div>
+
+          <div>
             <label htmlFor="default-transport" className="block text-xs font-semibold text-[var(--air-text)] mb-1">
               Default Proxy Transport
             </label>
@@ -428,11 +445,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <option value="builtin" className="text-slate-900 bg-white">
                 Air Built-in Relay (/api/proxy)
               </option>
+              <option value="scramjet" className="text-slate-900 bg-white">
+                Scramjet + Wisp (Service Worker)
+              </option>
               <option value="ultraviolet" className="text-slate-900 bg-white">
                 Ultraviolet
-              </option>
-              <option value="scramjet" className="text-slate-900 bg-white">
-                Scramjet
               </option>
               <option value="direct" className="text-slate-900 bg-white">
                 Direct Embed

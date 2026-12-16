@@ -11,7 +11,10 @@ import {
 import {
   OperationType,
   auth,
+  clearWorkspaceAccessToken,
+  connectGoogleWorkspace,
   db,
+  getWorkspaceAccessToken,
   handleFirestoreError,
   signOutFirebase,
   subscribeToAuth,
@@ -33,6 +36,9 @@ export default function App() {
   const [settings, setSettings] = useState<AirSettings>(() => loadSettings());
   const [session, setSession] = useState<UserSession | null>(() => loadSession());
   const [activeTab, setActiveTab] = useState<NavTab>('proxy');
+  const [workspaceToken, setWorkspaceToken] = useState<string | null>(() =>
+    getWorkspaceAccessToken()
+  );
 
   // Persistent Music Player State across all tabs
   const [tracks, setTracks] = useState<MusicTrack[]>(DEMO_TRACKS);
@@ -57,7 +63,11 @@ export default function App() {
   // Keep Firebase Auth state synced and hydrate cloud theme preference for Google users
   useEffect(() => {
     const unsubscribe = subscribeToAuth(async (firebaseUser) => {
-      if (!firebaseUser) return;
+      if (!firebaseUser) {
+        clearWorkspaceAccessToken();
+        setWorkspaceToken(null);
+        return;
+      }
 
       const userPath = `users/${firebaseUser.uid}`;
       try {
@@ -113,14 +123,43 @@ export default function App() {
     });
   };
 
-  const handleUnlock = (newSession: UserSession) => {
+  const handleUnlock = (newSession: UserSession, token?: string | null) => {
     setSession(newSession);
     saveSession(newSession);
+    if (token) {
+      setWorkspaceToken(token);
+    }
+  };
+
+  const handleConnectWorkspace = async (): Promise<string | null> => {
+    const { user, accessToken } = await connectGoogleWorkspace();
+    setWorkspaceToken(accessToken);
+    setSession((prev) => {
+      if (!prev) return prev;
+      const displayName = user.displayName || prev.name;
+      const updated: UserSession = {
+        ...prev,
+        name: displayName,
+        email: user.email || prev.email,
+        avatarUrl: user.photoURL || prev.avatarUrl,
+        authMethod: 'google',
+      };
+      saveSession(updated);
+      return updated;
+    });
+    return accessToken;
+  };
+
+  const handleClearWorkspaceToken = () => {
+    clearWorkspaceAccessToken();
+    setWorkspaceToken(null);
   };
 
   const handleSignOut = () => {
     setSession(null);
     saveSession(null);
+    clearWorkspaceAccessToken();
+    setWorkspaceToken(null);
     setIsPlaying(false);
     setCurrentTrack(null);
     void signOutFirebase();
@@ -221,6 +260,10 @@ export default function App() {
                 <ProxyTab
                   settings={settings}
                   onChangeTransport={(proxyTransport) => updateSettings({ proxyTransport })}
+                  workspaceToken={workspaceToken}
+                  onConnectWorkspace={handleConnectWorkspace}
+                  onClearWorkspaceToken={handleClearWorkspaceToken}
+                  onPlayMusicTrack={handleSelectTrack}
                 />
               )}
 

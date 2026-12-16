@@ -19,6 +19,7 @@ export interface AirSettings {
   proxyTransport: ProxyTransport;
   ultravioletPrefix: string;
   scramjetPrefix: string;
+  wispUrl: string;
   searchEngineUrl: string;
 }
 

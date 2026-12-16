@@ -1,36 +1,48 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { BareMuxConnection } from '@mercuryworkshop/bare-mux';
 import {
   ArrowLeft,
   ArrowRight,
   ExternalLink,
   Home,
+  Loader2,
   RotateCw,
   Search,
   Shield,
 } from 'lucide-react';
-import type { AirSettings, ProxyBookmark, ProxyTransport } from '../types/air';
+import type { AirSettings, MusicTrack, ProxyBookmark, ProxyTransport } from '../types/air';
 import { AirLogo } from './AirLogo';
+import { GoogleWorkspaceProxyView, detectGoogleProxyApp } from './GoogleWorkspaceProxyView';
+import { YouTubeProxyView, detectYouTubeProxyTarget } from './YouTubeProxyView';
 
 interface ProxyTabProps {
   settings: AirSettings;
   onChangeTransport: (transport: ProxyTransport) => void;
+  workspaceToken: string | null;
+  onConnectWorkspace: () => Promise<string | null>;
+  onClearWorkspaceToken: () => void;
+  onPlayMusicTrack?: (track: MusicTrack) => void;
 }
 
 const BOOKMARKS: ProxyBookmark[] = [
   { id: 'gg', label: 'Google Search', url: 'https://www.google.com', shortCode: 'G' },
+  { id: 'gem', label: 'Gemini', url: 'https://gemini.google.com', shortCode: 'Ai' },
+  { id: 'yt', label: 'YouTube', url: 'https://www.youtube.com', shortCode: 'YT' },
+  { id: 'gv', label: 'Google Drive', url: 'https://drive.google.com', shortCode: 'Dr' },
+  { id: 'gd', label: 'Google Docs', url: 'https://docs.google.com', shortCode: 'Dc' },
+  { id: 'gsht', label: 'Google Sheets', url: 'https://sheets.google.com', shortCode: 'Sh' },
+  { id: 'gsld', label: 'Google Slides', url: 'https://slides.google.com', shortCode: 'Sl' },
+  { id: 'gcal', label: 'Google Calendar', url: 'https://calendar.google.com', shortCode: 'Ca' },
+  { id: 'gm', label: 'Gmail', url: 'https://mail.google.com', shortCode: 'Gm' },
   { id: 'gt', label: 'Google Translate', url: 'https://translate.google.com', shortCode: 'Tr' },
   { id: 'gs', label: 'Google Scholar', url: 'https://scholar.google.com', shortCode: 'Sc' },
-  { id: 'gd', label: 'Google Docs', url: 'https://docs.google.com', shortCode: 'Dc' },
-  { id: 'gv', label: 'Google Drive', url: 'https://drive.google.com', shortCode: 'Dr' },
-  { id: 'yt', label: 'YouTube', url: 'https://www.youtube.com', shortCode: 'YT' },
   { id: 'wk', label: 'Wikipedia', url: 'https://en.wikipedia.org', shortCode: 'W' },
-  { id: 'gh', label: 'GitHub', url: 'https://github.com', shortCode: 'GH' },
 ];
 
 const TRANSPORT_LABELS: Record<ProxyTransport, string> = {
   builtin: 'Air Relay',
+  scramjet: 'Scramjet + Wisp',
   ultraviolet: 'Ultraviolet',
-  scramjet: 'Scramjet',
   direct: 'Direct Embed',
 };
 
@@ -54,15 +66,153 @@ function encodeXorUv(url: string): string {
   return encodeURIComponent(result);
 }
 
-export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport }) => {
+function resolveDefaultWispUrl(customWispUrl: string): string {
+  const trimmed = customWispUrl.trim();
+  if (trimmed) {
+    return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+  }
+  if (typeof window === 'undefined') return 'ws://localhost:3000/wisp/';
+  const proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+  return `${proto}${window.location.host}/wisp/`;
+}
+
+function sendSwConfig(
+  worker: ServiceWorker,
+  wispUrl: string,
+  prefix: string
+): Promise<{ ok: boolean }> {
+  return new Promise((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => {
+      reject(new Error('Scramjet service worker configuration timed out.'));
+    }, 4000);
+
+    channel.port1.onmessage = (ev) => {
+      window.clearTimeout(timer);
+      resolve((ev.data as { ok: boolean }) || { ok: true });
+    };
+
+    worker.postMessage(
+      {
+        type: 'air-scramjet-config',
+        wispUrl,
+        prefix,
+      },
+      [channel.port2]
+    );
+  });
+}
+
+export const ProxyTab: React.FC<ProxyTabProps> = ({
+  settings,
+  onChangeTransport,
+  workspaceToken,
+  onConnectWorkspace,
+  onClearWorkspaceToken,
+  onPlayMusicTrack,
+}) => {
   const [omnibox, setOmnibox] = useState<string>('');
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
+  const [rawTunnelUrl, setRawTunnelUrl] = useState<string | null>(null);
+
+  const [scramjetStatus, setScramjetStatus] = useState<'idle' | 'initializing' | 'ready' | 'error'>(
+    'idle'
+  );
+  const [scramjetMessage, setScramjetMessage] = useState<string>('');
+  const [wispReachable, setWispReachable] = useState<boolean | null>(null);
 
   const activeTargetUrl = historyIndex >= 0 ? history[historyIndex] : '';
+  const activeWispUrl = useMemo(() => resolveDefaultWispUrl(settings.wispUrl), [settings.wispUrl]);
 
-  // Keep omnibox URL synced when user clicks links or submits Google searches inside the iframe
+  const googleAppMatch = useMemo(
+    () => (activeTargetUrl ? detectGoogleProxyApp(activeTargetUrl) : null),
+    [activeTargetUrl]
+  );
+
+  const youtubeTargetMatch = useMemo(
+    () => (activeTargetUrl ? detectYouTubeProxyTarget(activeTargetUrl) : null),
+    [activeTargetUrl]
+  );
+
+  const useGoogleAppViewport = Boolean(
+    googleAppMatch && rawTunnelUrl !== activeTargetUrl && settings.proxyTransport !== 'direct'
+  );
+
+  const useYoutubeViewport = Boolean(
+    youtubeTargetMatch && rawTunnelUrl !== activeTargetUrl && settings.proxyTransport !== 'direct'
+  );
+
+  const initScramjet = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    if (!('serviceWorker' in navigator)) {
+      setScramjetStatus('error');
+      setScramjetMessage(
+        'Service Workers are unavailable in this browser context. Use Air Relay (/api/proxy) or open in a top-level tab.'
+      );
+      return;
+    }
+
+    setScramjetStatus('initializing');
+    setScramjetMessage('');
+
+    try {
+      const statusRes = await fetch('/api/wisp/status');
+      setWispReachable(statusRes.ok);
+
+      const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await navigator.serviceWorker.ready;
+
+      if (typeof SharedWorker !== 'undefined') {
+        try {
+          const connection = new BareMuxConnection('/baremux/worker.js');
+          await connection.setTransport('/epoxy/index.mjs', [{ wisp: activeWispUrl, wisp_v2: true }]);
+        } catch {
+          // Non-fatal: SW uses direct EpoxyTransport over Wisp
+        }
+      }
+
+      const worker =
+        navigator.serviceWorker.controller ||
+        registration.active ||
+        registration.waiting ||
+        registration.installing;
+
+      if (worker) {
+        if (worker.state === 'installing' || worker.state === 'installed') {
+          await new Promise<void>((resolve) => {
+            const onState = () => {
+              if (worker.state === 'activated') {
+                worker.removeEventListener('statechange', onState);
+                resolve();
+              }
+            };
+            worker.addEventListener('statechange', onState);
+            window.setTimeout(resolve, 1500);
+          });
+        }
+        await sendSwConfig(worker, activeWispUrl, settings.scramjetPrefix);
+      }
+
+      setScramjetStatus('ready');
+    } catch (err) {
+      setScramjetStatus('error');
+      setScramjetMessage(
+        err instanceof Error
+          ? err.message
+          : 'Failed to initialize Scramjet service worker.'
+      );
+    }
+  }, [activeWispUrl, settings.scramjetPrefix]);
+
+  useEffect(() => {
+    if (settings.proxyTransport === 'scramjet') {
+      void initScramjet();
+    }
+  }, [settings.proxyTransport, initScramjet]);
+
+  // Keep omnibox URL synced when user clicks links or submits searches inside the iframe
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; url?: string } | null;
@@ -101,6 +251,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
     const resolved = normalizeTargetInput(raw, settings.searchEngineUrl);
     if (!resolved) return;
 
+    setRawTunnelUrl(null);
     const nextHistory = history.slice(0, historyIndex + 1);
     nextHistory.push(resolved);
     setHistory(nextHistory);
@@ -118,6 +269,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
 
   const handleBack = () => {
     if (!canGoBack) return;
+    setRawTunnelUrl(null);
     const nextIdx = historyIndex - 1;
     setHistoryIndex(nextIdx);
     setOmnibox(history[nextIdx]);
@@ -125,15 +277,23 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
 
   const handleForward = () => {
     if (!canGoForward) return;
+    setRawTunnelUrl(null);
     const nextIdx = historyIndex + 1;
     setHistoryIndex(nextIdx);
     setOmnibox(history[nextIdx]);
   };
 
   const handleHome = () => {
+    setRawTunnelUrl(null);
     setHistoryIndex(-1);
     setOmnibox('');
   };
+
+  const waitingOnScramjet =
+    !useGoogleAppViewport &&
+    !useYoutubeViewport &&
+    settings.proxyTransport === 'scramjet' &&
+    scramjetStatus !== 'ready';
 
   return (
     <div className="flex flex-col h-full min-h-[76vh] gap-3">
@@ -184,7 +344,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
               type="text"
               value={omnibox}
               onChange={(e) => setOmnibox(e.target.value)}
-              placeholder="Search Google or enter a URL..."
+              placeholder="Search Google, open Drive/Docs/Gmail, or enter a URL..."
               className="w-full h-10 pl-10 pr-4 rounded-xl text-sm air-glass-subtle text-[var(--air-text)] placeholder:text-[var(--air-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--air-accent)] font-mono"
             />
           </div>
@@ -242,7 +402,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
             Air Web Proxy
           </h1>
           <p className="text-sm sm:text-base text-[var(--air-text-muted)] max-w-lg mb-8 leading-relaxed">
-            Search Google, open Google Apps, or enter any URL inside the glass proxy viewport.
+            Search the web, open Google Apps inside the proxy, or tunnel any site via Air Relay or Scramjet + Wisp.
           </p>
 
           {/* Centered Search / URL Omnibox */}
@@ -253,7 +413,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
                 type="text"
                 value={omnibox}
                 onChange={(e) => setOmnibox(e.target.value)}
-                placeholder="Search Google or enter a URL..."
+                placeholder="Search Google, open Docs/Drive/Gmail, or enter a URL..."
                 className="flex-1 bg-transparent py-2.5 px-2 text-sm sm:text-base text-[var(--air-text)] placeholder:text-[var(--air-text-muted)] focus:outline-none"
               />
               <button
@@ -267,11 +427,11 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
           </form>
 
           {/* Quick-Access Google Apps & Web Bookmarks */}
-          <div className="w-full max-w-3xl">
+          <div className="w-full max-w-4xl">
             <p className="text-xs font-medium text-[var(--air-text-muted)] mb-3">
               Google Apps & Quick Access
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
               {BOOKMARKS.map((bm) => (
                 <button
                   key={bm.id}
@@ -298,16 +458,83 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ settings, onChangeTransport 
           <div className="px-4 py-2 border-b border-[var(--air-border)] flex items-center justify-between gap-4 text-xs text-[var(--air-text-muted)]">
             <span className="truncate font-mono">{omnibox || activeTargetUrl}</span>
             <span className="whitespace-nowrap shrink-0">
-              Transport: {TRANSPORT_LABELS[settings.proxyTransport]}
+              {useGoogleAppViewport
+                ? 'Mode: Google Apps Proxy'
+                : useYoutubeViewport
+                  ? 'Mode: YouTube Proxy'
+                  : settings.proxyTransport === 'scramjet'
+                    ? `Transport: Scramjet (${wispReachable ? 'Wisp connected' : 'Wisp'})`
+                    : `Transport: ${TRANSPORT_LABELS[settings.proxyTransport]}`}
             </span>
           </div>
-          <iframe
-            key={`${iframeSrc}-${reloadNonce}`}
-            src={iframeSrc}
-            title="Air Proxy Viewport"
-            className="w-full flex-1 bg-white min-h-[60vh] border-0"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-by-user-activation"
-          />
+
+          {useGoogleAppViewport ? (
+            <GoogleWorkspaceProxyView
+              key={`${activeTargetUrl}-${reloadNonce}`}
+              targetUrl={activeTargetUrl}
+              workspaceToken={workspaceToken}
+              onConnectWorkspace={onConnectWorkspace}
+              onClearWorkspaceToken={onClearWorkspaceToken}
+              onNavigate={navigateTo}
+              onTunnelRawWeb={() => setRawTunnelUrl(activeTargetUrl)}
+            />
+          ) : useYoutubeViewport ? (
+            <YouTubeProxyView
+              key={`${activeTargetUrl}-${reloadNonce}`}
+              targetUrl={activeTargetUrl}
+              onNavigate={navigateTo}
+              onTunnelRawWeb={() => setRawTunnelUrl(activeTargetUrl)}
+              onSendToMusicPlayer={onPlayMusicTrack}
+            />
+          ) : waitingOnScramjet ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-3">
+              {scramjetStatus === 'error' ? (
+                <>
+                  <p className="text-sm font-semibold text-[var(--air-text)]">
+                    Scramjet Service Worker could not start
+                  </p>
+                  <p className="text-xs text-[var(--air-text-muted)] max-w-md">
+                    {scramjetMessage}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => void initScramjet()}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                      style={{ backgroundColor: 'var(--air-accent)' }}
+                    >
+                      Retry Scramjet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeTransport('builtin')}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold air-glass-subtle text-[var(--air-text)] cursor-pointer"
+                    >
+                      Switch to Air Relay
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Loader2 className="w-6 h-6 animate-spin text-[var(--air-accent)]" />
+                  <p className="text-sm font-medium text-[var(--air-text)]">
+                    Connecting Scramjet Service Worker to Wisp...
+                  </p>
+                  <p className="text-xs font-mono text-[var(--air-text-muted)]">
+                    {activeWispUrl}
+                  </p>
+                </>
+              )}
+            </div>
+          ) : (
+            <iframe
+              key={`${iframeSrc}-${reloadNonce}`}
+              src={iframeSrc}
+              title="Air Proxy Viewport"
+              className="w-full flex-1 bg-white min-h-[60vh] border-0"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-top-navigation-by-user-activation"
+            />
+          )}
         </div>
       )}
     </div>

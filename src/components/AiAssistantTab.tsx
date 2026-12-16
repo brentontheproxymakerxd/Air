@@ -17,56 +17,7 @@ const STARTER_PROMPTS = [
   'Give me 3 focus tips for a late-night study session',
 ];
 
-async function requestGeminiReply(
-  messages: AiChatMessage[],
-  customKey: string
-): Promise<string> {
-  const trimmedKey = customKey.trim();
-
-  // If user configured a Gemini API key in Settings, use the direct Gemini REST endpoint
-  if (trimmedKey && trimmedKey !== PLACEHOLDER_GEMINI_API_KEY) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
-      trimmedKey
-    )}`;
-
-    const contents = messages.map((msg) => ({
-      role: msg.role === 'user' ? 'user' : 'model',
-      parts: [{ text: msg.content }],
-    }));
-
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: 'You are Air Assistant, a helpful, concise AI assistant built into the Air web hub. Use clean Markdown and fenced code blocks where helpful.',
-            },
-          ],
-        },
-        contents,
-      }),
-    });
-
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      error?: { message?: string };
-    };
-
-    if (!res.ok) {
-      throw new Error(data.error?.message || `Gemini API error (${res.status})`);
-    }
-
-    const text =
-      data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim() || '';
-    if (!text) {
-      throw new Error('Gemini returned an empty response.');
-    }
-    return text;
-  }
-
-  // Otherwise use the server-side Gemini endpoint backed by GEMINI_API_KEY
+async function callServerGemini(messages: AiChatMessage[]): Promise<string> {
   const res = await fetch('/api/gemini/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -86,6 +37,65 @@ async function requestGeminiReply(
     throw new Error('Gemini returned an empty response.');
   }
   return data.text;
+}
+
+async function requestGeminiReply(
+  messages: AiChatMessage[],
+  customKey: string
+): Promise<string> {
+  const trimmedKey = customKey.trim();
+
+  // If user configured a Gemini API key in Settings, try direct REST endpoint first,
+  // and automatically fall back to Air's server-side /api/gemini/chat if that key fails.
+  if (trimmedKey && trimmedKey !== PLACEHOLDER_GEMINI_API_KEY) {
+    const contents = messages.map((msg) => ({
+      role: msg.role === 'user' ? 'user' : 'model',
+      parts: [{ text: msg.content }],
+    }));
+
+    for (const model of ['gemini-3.5-flash-lite', 'gemini-2.5-flash']) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          trimmedKey
+        )}`;
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [
+                {
+                  text: 'You are Air Assistant, a helpful, concise AI assistant built into the Air web hub. Use clean Markdown and fenced code blocks where helpful.',
+                },
+              ],
+            },
+            contents,
+          }),
+        });
+
+        if (res.ok) {
+          const data = (await res.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const text =
+            data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim() || '';
+          if (text) return text;
+        }
+      } catch {
+        // Fall through to next model or server endpoint
+      }
+    }
+
+    try {
+      return await callServerGemini(messages);
+    } catch (serverErr) {
+      throw serverErr instanceof Error
+        ? serverErr
+        : new Error('Unable to reach Gemini with the Settings key or server key.');
+    }
+  }
+
+  return callServerGemini(messages);
 }
 
 const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, code }) => {

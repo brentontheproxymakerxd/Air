@@ -52,7 +52,7 @@ declare global {
 
 interface SecurityGateProps {
   settings: AirSettings;
-  onUnlock: (session: UserSession) => void;
+  onUnlock: (session: UserSession, workspaceToken?: string | null) => void;
   onUpdateSettings: (partial: Partial<AirSettings>) => void;
 }
 
@@ -220,7 +220,7 @@ export const SecurityGate: React.FC<SecurityGateProps> = ({
     setIsSigningIn(true);
     setAuthMessage('');
     try {
-      const user = await signInWithGooglePopup();
+      const { user, accessToken } = await signInWithGooglePopup();
       const displayName = user.displayName || user.email?.split('@')[0] || 'Google User';
       const initials = displayName
         .split(' ')
@@ -229,15 +229,18 @@ export const SecurityGate: React.FC<SecurityGateProps> = ({
         .slice(0, 2)
         .toUpperCase();
 
-      onUnlock({
-        authenticated: true,
-        name: displayName,
-        email: user.email || '',
-        avatarText: initials || 'G',
-        avatarUrl: user.photoURL || undefined,
-        authMethod: 'google',
-        recaptchaVerified: true,
-      });
+      onUnlock(
+        {
+          authenticated: true,
+          name: displayName,
+          email: user.email || '',
+          avatarText: initials || 'G',
+          avatarUrl: user.photoURL || undefined,
+          authMethod: 'google',
+          recaptchaVerified: true,
+        },
+        accessToken
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
       if (msg.includes('popup-blocked') || msg.includes('popup-closed-by-user')) {

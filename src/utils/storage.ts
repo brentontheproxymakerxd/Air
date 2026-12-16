@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: AirSettings = {
   proxyTransport: 'builtin',
   ultravioletPrefix: '/uv/service/',
   scramjetPrefix: '/scramjet/',
+  wispUrl: '',
   searchEngineUrl: 'https://www.google.com/search?q=',
 };
 
